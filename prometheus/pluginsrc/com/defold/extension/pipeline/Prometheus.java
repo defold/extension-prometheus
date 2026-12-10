@@ -65,7 +65,7 @@ public class Prometheus implements ILuaObfuscator {
 	private File projectRoot = null;
 	private String luaJITExePath = null;
 
-	private boolean disabled = false;
+	private Boolean disabled = null;
 
 	public Prometheus() throws java.lang.InstantiationException {
 		try {
@@ -83,11 +83,6 @@ public class Prometheus implements ILuaObfuscator {
 			Bob.ensureBobInitialized();
 			final Platform host = Platform.getHostPlatform();
 			luaJITExePath = Bob.getExe(host, host.is64bit() ? "luajit-64" : "luajit-32");
-
-			Project project = new Project(new DefaultFileSystem());
-			project.loadProjectFile();
-			disabled = project.getProjectProperties().getBooleanValue("prometheus", "disabled", false);
-			logger.info("Prometheus is %s", disabled ? "disabled" : "enabled");
 		}
 		catch (Exception e) {
 			throw new java.lang.InstantiationException(e.getMessage());
@@ -141,16 +136,26 @@ public class Prometheus implements ILuaObfuscator {
 		return projectRoot;
 	}
 
+	private synchronized boolean isDisabled(File projectRoot) throws IOException {
+		if (disabled == null) {
+			// Bob can be launched outside the project directory (for example with --root).
+			Project project = new Project(new DefaultFileSystem(), projectRoot.getAbsolutePath(), "build");
+			project.loadProjectFile();
+			disabled = project.getProjectProperties().getBooleanValue("prometheus", "disabled", false);
+			logger.info("Prometheus is %s", disabled ? "disabled" : "enabled");
+		}
+		return disabled;
+	}
+
 	@Override
 	public String obfuscate(String input, String path, String buildVariant) throws Exception {
-		if (disabled) {
-			return input;
-		}
-
 		try {
 			File projectRoot = getProjectRoot(path);
 			if (projectRoot == null) {
 				throw new Exception("Unable to find project root for " + path);
+			}
+			if (isDisabled(projectRoot)) {
+				return input;
 			}
 
 			File inputFile = writeToTempFile(input);
